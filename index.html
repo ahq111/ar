@@ -410,4 +410,426 @@
       </div>
     </div>
 
-    <section class="
+    <section class="game-card">
+      <div id="lockedNote" class="locked-note">أدخل اسمك في الأعلى واضغط «ابدأ التحدي وتشغيل الوقت» لفتح الكلمات.</div>
+      <div class="columns">
+        <div>
+          <div class="col-title">الكلمات العامية</div>
+          <div id="colLocal" class="word-list"></div>
+        </div>
+        <div>
+          <div class="col-title">العربية الفصحى</div>
+          <div id="colFusha" class="word-list"></div>
+        </div>
+      </div>
+
+      <div id="resultBox" class="result-box">
+        <h2 id="resultTitle"></h2>
+        <p id="resultSummary"></p>
+        <div id="claimStatus" class="status-msg"></div>
+        <div style="margin-top:14px;">
+          <button id="nextRoundBtn" class="btn btn-gold" type="button">جولة جديدة (5 كلمات أخرى)</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="fusahaBoard" class="board-card">
+      <div class="board-head">
+        <h2>قائمة الفصحاء</h2>
+        <span class="chip" id="boardMode">وضع محلي مؤقت</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>الاسم</th>
+            <th>المستوى</th>
+            <th>الوقت المستغرق</th>
+            <th>المحاولات</th>
+          </tr>
+        </thead>
+        <tbody id="boardBody"></tbody>
+      </table>
+    </section>
+
+    <footer>
+      <div><strong>مضمار الفصحاء</strong> — مبادرة ملحق التربية الخاصة بمتوسطة الفرع بتبالة</div>
+      <div>
+        مديرة المدرسة: <strong>ريسة الشمراني</strong> &nbsp;•&nbsp;
+        إعداد وإشراف المعلمة: <strong>خلود القرني</strong>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://hbtohgaepughfdgxlnio.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhidG9oZ2FlcHVnaGZkZ3hsbmlvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3ODk3MTUsImV4cCI6MjExMzM2NTcxNX0.U7osP-ha-uoFSMkDpJOhVnMMldMfMbL6bdPeZT1kjLc';
+    const LOCAL_BOARD_KEY = 'fusaha_leaderboard_v4';
+
+    const ROUND_SIZE = 5;
+    const LEVELS = {
+      medium: { label: 'متوسط', duration: 45 },
+      hard: { label: 'صعب', duration: 35 }
+    };
+
+    const WORD_BANKS = {
+      medium: [
+        { id: 'm1', local: 'وش كثر', fusha: 'ما مقدار' },
+        { id: 'm2', local: 'أبطى', fusha: 'تأخر' },
+        { id: 'm3', local: 'ينشد', fusha: 'يسأل' },
+        { id: 'm4', local: 'عجل', fusha: 'أسرع' },
+        { id: 'm5', local: 'البارح', fusha: 'الأمس' },
+        { id: 'm6', local: 'زهّب', fusha: 'هيّأ' },
+        { id: 'm7', local: 'يبي', fusha: 'يريد' },
+        { id: 'm8', local: 'طالع', fusha: 'خرج' },
+        { id: 'm9', local: 'أقضى', fusha: 'أنهى' },
+        { id: 'm10', local: 'كود', fusha: 'لعله' },
+        { id: 'm11', local: 'هين', fusha: 'يسير' },
+        { id: 'm12', local: 'سوى', fusha: 'معًا' }
+      ],
+      hard: [
+        { id: 'h1', local: 'يتصرمح', fusha: 'يتبختر' },
+        { id: 'h2', local: 'عَيّا', fusha: 'أبى وامتنع' },
+        { id: 'h3', local: 'هجد', fusha: 'سكن وهدأ' },
+        { id: 'h4', local: 'لَجّ', fusha: 'ألحّ في الطلب' },
+        { id: 'h5', local: 'قضّب', fusha: 'أمسك وضبط' },
+        { id: 'h6', local: 'تبيّن', fusha: 'تثبّت وتحقّق' },
+        { id: 'h7', local: 'خاوى', fusha: 'صاحب ورافق' },
+        { id: 'h8', local: 'انثنى', fusha: 'رجع وانعطف' },
+        { id: 'h9', local: 'جافى', fusha: 'ابتعد وهجر' },
+        { id: 'h10', local: 'أوجز', fusha: 'اختصر بوضوح' },
+        { id: 'h11', local: 'كظّم', fusha: 'حبس غيظه' },
+        { id: 'h12', local: 'استبسل', fusha: 'أبدى شجاعة فائقة' }
+      ]
+    };
+
+    let currentLevel = 'medium';
+    let playerName = '';
+    let isPlaying = false;
+    let remainingPool = { medium: [], hard: [] };
+    let selectedLocal = null;
+    let selectedFusha = null;
+    let matchedIds = new Set();
+    let tries = 0;
+    let timeLeft = LEVELS.medium.duration;
+    let elapsedSec = 0;
+    let timerId = null;
+
+    const startGate = document.getElementById('startGate');
+    const gateNameInput = document.getElementById('gateNameInput');
+    const playerPill = document.getElementById('playerPill');
+    const playerPillName = document.getElementById('playerPillName');
+    const lockedNote = document.getElementById('lockedNote');
+    const colLocal = document.getElementById('colLocal');
+    const colFusha = document.getElementById('colFusha');
+    const timeLeftEl = document.getElementById('timeLeft');
+    const timerChip = document.getElementById('timerChip');
+    const matchedCountEl = document.getElementById('matchedCount');
+    const triesEl = document.getElementById('tries');
+    const resultBox = document.getElementById('resultBox');
+    const resultTitle = document.getElementById('resultTitle');
+    const resultSummary = document.getElementById('resultSummary');
+    const claimStatus = document.getElementById('claimStatus');
+    const boardBody = document.getElementById('boardBody');
+    const boardMode = document.getElementById('boardMode');
+
+    const shuffle = (arr) => [...arr].sort(() => Math.random() - 0.5);
+
+    function pickRoundPairs(level) {
+      if (remainingPool[level].length < ROUND_SIZE) {
+        remainingPool[level] = shuffle(WORD_BANKS[level]);
+      }
+      const picked = remainingPool[level].slice(0, ROUND_SIZE);
+      remainingPool[level] = remainingPool[level].slice(ROUND_SIZE);
+      return picked;
+    }
+
+    function prepareLockedBoard() {
+      clearInterval(timerId);
+      isPlaying = false;
+      selectedLocal = null;
+      selectedFusha = null;
+      matchedIds = new Set();
+      tries = 0;
+      elapsedSec = 0;
+      timeLeft = LEVELS[currentLevel].duration;
+
+      timeLeftEl.textContent = timeLeft;
+      timerChip.classList.remove('danger');
+      matchedCountEl.textContent = '0';
+      triesEl.textContent = '0';
+      resultBox.style.display = 'none';
+      lockedNote.style.display = 'block';
+
+      const preview = pickRoundPairs(currentLevel);
+      colLocal.innerHTML = '';
+      colFusha.innerHTML = '';
+
+      shuffle(preview).forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'word-btn';
+        btn.textContent = item.local;
+        btn.disabled = true;
+        colLocal.appendChild(btn);
+      });
+
+      shuffle(preview).forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'word-btn';
+        btn.textContent = item.fusha;
+        btn.disabled = true;
+        colFusha.appendChild(btn);
+      });
+    }
+
+    function startCountdown() {
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        if (!isPlaying) return;
+        timeLeft -= 1;
+        elapsedSec += 1;
+        timeLeftEl.textContent = Math.max(timeLeft, 0);
+        timerChip.classList.toggle('danger', timeLeft <= 10);
+
+        if (timeLeft <= 0) {
+          isPlaying = false;
+          clearInterval(timerId);
+          colLocal.querySelectorAll('.word-btn:not(.matched)').forEach((b) => { b.disabled = true; });
+          colFusha.querySelectorAll('.word-btn:not(.matched)').forEach((b) => { b.disabled = true; });
+          resultBox.className = 'result-box lose';
+          resultBox.style.display = 'block';
+          resultTitle.textContent = 'انتهى الوقت قبل إكمال الكلمات الخمس';
+          resultSummary.textContent = `طابقت ${matchedIds.size} من ${ROUND_SIZE} في مستوى ${LEVELS[currentLevel].label}.`;
+          claimStatus.textContent = '';
+        }
+      }, 1000);
+    }
+
+    function startRound() {
+      if (!playerName) {
+        prepareLockedBoard();
+        return;
+      }
+
+      selectedLocal = null;
+      selectedFusha = null;
+      matchedIds = new Set();
+      tries = 0;
+      elapsedSec = 0;
+      timeLeft = LEVELS[currentLevel].duration;
+      isPlaying = true;
+
+      timeLeftEl.textContent = timeLeft;
+      timerChip.classList.remove('danger');
+      matchedCountEl.textContent = '0';
+      triesEl.textContent = '0';
+      resultBox.style.display = 'none';
+      lockedNote.style.display = 'none';
+
+      const roundPairs = pickRoundPairs(currentLevel);
+      colLocal.innerHTML = '';
+      colFusha.innerHTML = '';
+
+      shuffle(roundPairs).forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'word-btn';
+        btn.textContent = item.local;
+        btn.addEventListener('click', () => onPick('local', item.id, btn));
+        colLocal.appendChild(btn);
+      });
+
+      shuffle(roundPairs).forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'word-btn';
+        btn.textContent = item.fusha;
+        btn.addEventListener('click', () => onPick('fusha', item.id, btn));
+        colFusha.appendChild(btn);
+      });
+
+      startCountdown();
+    }
+
+    function clearSelection(side) {
+      const container = side === 'local' ? colLocal : colFusha;
+      container.querySelectorAll('.word-btn').forEach((b) => b.classList.remove('selected'));
+    }
+
+    async function saveToLeaderboard(entry) {
+      if (!hasCloud) {
+        const list = getLocalBoard();
+        list.push(entry);
+        localStorage.setItem(LOCAL_BOARD_KEY, JSON.stringify(list));
+        renderLeaderboard(list);
+        claimStatus.textContent = `تم حفظ اسم «${entry.player_name}» في قائمة الفصحاء (محليًا على هذا الجهاز).`;
+        return;
+      }
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/fusaha_leaderboard`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${SUPABASE_KEY}`,
+            Prefer: 'return=minimal'
+          },
+          body: JSON.stringify(entry)
+        });
+        if (!res.ok) throw new Error();
+        claimStatus.textContent = `مبروك! تم حفظ اسم «${entry.player_name}» في قائمة الفصحاء للجميع.`;
+        await loadLeaderboard();
+      } catch {
+        claimStatus.textContent = 'تعذّر الحفظ السحابي الآن، حاول مرة أخرى.';
+      }
+    }
+
+    function onPick(side, id, btn) {
+      if (!isPlaying || matchedIds.has(id)) return;
+
+      if (side === 'local') {
+        clearSelection('local');
+        btn.classList.add('selected');
+        selectedLocal = { id, btn };
+      } else {
+        clearSelection('fusha');
+        btn.classList.add('selected');
+        selectedFusha = { id, btn };
+      }
+
+      if (selectedLocal && selectedFusha) {
+        tries += 1;
+        triesEl.textContent = tries;
+
+        if (selectedLocal.id === selectedFusha.id) {
+          matchedIds.add(id);
+          matchedCountEl.textContent = matchedIds.size;
+          selectedLocal.btn.className = 'word-btn matched';
+          selectedFusha.btn.className = 'word-btn matched';
+          selectedLocal.btn.disabled = true;
+          selectedFusha.btn.disabled = true;
+          selectedLocal = null;
+          selectedFusha = null;
+
+          if (matchedIds.size === ROUND_SIZE) {
+            isPlaying = false;
+            clearInterval(timerId);
+            resultBox.className = 'result-box win';
+            resultBox.style.display = 'block';
+            resultTitle.textContent = 'لله درّك! أتممت الجولة في الوقت';
+            resultSummary.textContent = `المستوى: ${LEVELS[currentLevel].label} • الوقت المستغرق: ${elapsedSec} ثانية • المحاولات: ${tries}`;
+            claimStatus.textContent = 'جاري حفظ اسمك في قائمة الفصحاء...';
+            saveToLeaderboard({
+              player_name: playerName,
+              level: currentLevel,
+              duration_sec: elapsedSec,
+              tries
+            });
+          }
+        } else {
+          const a = selectedLocal.btn;
+          const b = selectedFusha.btn;
+          a.classList.add('wrong');
+          b.classList.add('wrong');
+          setTimeout(() => {
+            a.classList.remove('wrong', 'selected');
+            b.classList.remove('wrong', 'selected');
+          }, 340);
+          selectedLocal = null;
+          selectedFusha = null;
+        }
+      }
+    }
+
+    startGate.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = gateNameInput.value.trim();
+      if (!name) return;
+      playerName = name;
+      playerPillName.textContent = playerName;
+      playerPill.style.display = 'inline-flex';
+      startGate.style.display = 'none';
+      startRound();
+    });
+
+    document.querySelectorAll('.level-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.level-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentLevel = btn.dataset.level;
+        if (playerName) startRound();
+        else prepareLockedBoard();
+      });
+    });
+
+    const hasCloud = Boolean(SUPABASE_URL && SUPABASE_KEY);
+    boardMode.textContent = hasCloud ? 'مباشر للجميع' : 'وضع محلي مؤقت';
+
+    function getLocalBoard() {
+      try { return JSON.parse(localStorage.getItem(LOCAL_BOARD_KEY) || '[]'); }
+      catch { return []; }
+    }
+
+    function sortBoard(rows) {
+      const rank = { hard: 0, medium: 1 };
+      return [...rows].sort((a, b) =>
+        ((rank[a.level] ?? 9) - (rank[b.level] ?? 9)) ||
+        (a.duration_sec - b.duration_sec) ||
+        (a.tries - b.tries)
+      );
+    }
+
+    function renderLeaderboard(rows) {
+      const sorted = sortBoard(rows).slice(0, 25);
+      if (!sorted.length) {
+        boardBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#ded8c8;">لا يوجد فصحاء مسجّلون بعد — كن الأول!</td></tr>';
+        return;
+      }
+      boardBody.innerHTML = sorted.map((r, idx) => `
+        <tr>
+          <td class="rank-badge">${idx + 1}</td>
+          <td></td>
+          <td><span class="lvl-tag">${LEVELS[r.level]?.label || r.level}</span></td>
+          <td>${r.duration_sec}ث</td>
+          <td>${r.tries}</td>
+        </tr>
+      `).join('');
+      boardBody.querySelectorAll('tr').forEach((tr, i) => {
+        tr.children[1].textContent = sorted[i].player_name;
+      });
+    }
+
+    async function loadLeaderboard() {
+      if (!hasCloud) {
+        renderLeaderboard(getLocalBoard());
+        return;
+      }
+      try {
+        const res = await fetch(
+          `${SUPABASE_URL}/rest/v1/fusaha_leaderboard?select=player_name,level,duration_sec,tries&limit=100`,
+          {
+            headers: {
+              apikey: SUPABASE_KEY,
+              Authorization: `Bearer ${SUPABASE_KEY}`
+            },
+            cache: 'no-store'
+          }
+        );
+        if (!res.ok) throw new Error();
+        renderLeaderboard(await res.json());
+      } catch {
+        renderLeaderboard(getLocalBoard());
+      }
+    }
+
+    document.getElementById('nextRoundBtn').addEventListener('click', startRound);
+
+    prepareLockedBoard();
+    loadLeaderboard();
+    if (hasCloud) setInterval(loadLeaderboard, 5000);
+  </script>
+</body>
+</html>

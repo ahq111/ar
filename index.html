@@ -462,9 +462,8 @@
   </div>
 
   <script>
-    // اختياري: اربطها بـ Supabase لظهور قائمة الفصحاء لجميع الأجهزة
-    const SUPABASE_URL = '';
-    const SUPABASE_KEY = '';
+    const SUPABASE_URL = 'https://hbtohgaepughfdgxlnio.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhidG9oZ2FlcHVnaGZkZ3hsbmlvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3ODk3MTUsImV4cCI6MjExMzM2NTcxNX0.U7osP-ha-uoFSMkDpJOhVnMMldMfMbL6bdPeZT1kjLc';
     const LOCAL_BOARD_KEY = 'fusaha_leaderboard_v4';
 
     const ROUND_SIZE = 5;
@@ -811,7 +810,13 @@
       try {
         const res = await fetch(
           `${SUPABASE_URL}/rest/v1/fusaha_leaderboard?select=player_name,level,duration_sec,tries&limit=100`,
-          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }, cache: 'no-store' }
+          {
+            headers: {
+              apikey: SUPABASE_KEY,
+              Authorization: `Bearer ${SUPABASE_KEY}`
+            },
+            cache: 'no-store'
+          }
         );
         if (!res.ok) throw new Error();
         renderLeaderboard(await res.json());
